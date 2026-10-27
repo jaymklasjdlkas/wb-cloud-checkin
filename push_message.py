@@ -52,8 +52,8 @@ ZERO_CONFIG = {"system"}  # 无需任何凭据/配置的渠道
 PAID_CHANNELS = {"sms"}
 
 SUPPORTED = [
-    "dingtalk", "feishu", "wecom", "wechat", "email",
-    "sms", "qq", "slack", "telegram", "bark", "webhook", "system",
+    "dingtalk", "feishu", "wecom", "wechat", "serverchan", "wxpusher",
+    "email", "sms", "qq", "slack", "telegram", "bark", "webhook", "system",
 ]
 
 
@@ -201,7 +201,8 @@ def _business_status(detail: str):
     if obj.get("ok") is False:
         return False
     code = obj.get("errcode", obj.get("code"))
-    if isinstance(code, int) and code not in (0, 200):
+    # 0=多数平台成功；200=pushplus/bark 成功；1000=WxPusher 成功
+    if isinstance(code, int) and code not in (0, 200, 1000):
         return False
     return True
 
@@ -343,11 +344,45 @@ def build_webhook(cfg: Dict[str, Any], msg: Dict[str, Any]):
     return ("http", url, payload, headers)
 
 
+def build_serverchan(cfg: Dict[str, Any], msg: Dict[str, Any]):
+    """Server酱 Turbo（sct.ftqq.com）：微信扫码登录复制 SendKey，免实名，
+    消息经「方糖」服务号送达微信。免费额度 5 条/天。"""
+    key = cfg.get("send_key")
+    if not key:
+        raise ConfigError("serverchan 缺少 send_key")
+    url = "https://sctapi.ftqq.com/%s.send" % str(key).strip()
+    payload = {
+        "title": (msg.get("title", "") or "通知")[:32],
+        "desp": msg.get("content", ""),  # markdown
+    }
+    return ("http", url, payload, None)
+
+
+def build_wxpusher(cfg: Dict[str, Any], msg: Dict[str, Any]):
+    """WxPusher（wxpusher.zjiecode.com）：建应用得 appToken，关注得 UID，免实名。"""
+    app_token = cfg.get("app_token")
+    uids = cfg.get("uids") or []
+    if not app_token or not uids:
+        raise ConfigError("wxpusher 缺少 app_token 或 uids")
+    content = msg.get("content", "")
+    payload = {
+        "appToken": str(app_token).strip(),
+        "content": content,
+        "summary": (msg.get("title", "") or content[:19])[:98],
+        "contentType": 3,  # 3=markdown
+        "uids": uids if isinstance(uids, list) else [uids],
+    }
+    url = cfg.get("url") or "https://wxpusher.zjiecode.com/api/send/message"
+    return ("http", url, payload, None)
+
+
 CHANNELS = {
     "dingtalk": build_dingtalk,
     "feishu": build_feishu,
     "wecom": build_wecom,
     "wechat": build_wechat,
+    "serverchan": build_serverchan,
+    "wxpusher": build_wxpusher,
     "email": build_email,
     "sms": build_sms,
     "qq": build_qq,
