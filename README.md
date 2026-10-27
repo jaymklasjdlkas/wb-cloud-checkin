@@ -67,7 +67,7 @@ cat ~/.workbuddy/checkin-rt.json       # 取 "rt" 字段值
 | `schedule.mode` | `external`=由 cron/Actions 触发；`loop`=脚本常驻内置调度 |
 | `schedule.run_times` | loop 模式每日执行时刻，默认 `["09:00","14:00","20:00"]`（多点执行可链式领旅行奖励；签到幂等、旅行受每日上限约束，多点执行是安全的） |
 | `retry.max_attempts` / `backoff_seconds` | 失败重试次数与退避起点（仅网络/5xx/429 重试） |
-| `notify.enabled` + `notify.channels` | 消息推送（钉钉/飞书/企业微信/PushPlus/邮件/Telegram/Bark 等 12 渠道），默认**仅失败时推送**；`notify_on_success: true` 则成功也播报 |
+| `notify.enabled` + `notify.channels` | 消息推送（钉钉/飞书/企业微信/PushPlus/邮件/Telegram/Bark 等 12 渠道），失败必推；成功推送二选一：`notify_on_success: true` 每次成功都推，`success_notify_on_action: true` 仅本轮有实际动作（签到领取/旅行领奖/派遣）才推。**微信个人号推送用 `wechat` 渠道（PushPlus）**：微信扫码登录 [pushplus.plus](https://www.pushplus.plus) 复制 token，并按站点提示关注其公众号以接收消息 |
 | `storage.save_rotated_tokens` | 是否把轮换出的新令牌落盘（Actions 无缓存场景可关，原始令牌实测长期可用） |
 
 环境变量注入（CI 推荐）：`WB_ACCOUNTS_JSON`＝账号数组 JSON，与配置文件按 `name` 合并；
