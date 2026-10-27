@@ -425,9 +425,16 @@ def send_one(channel: str, cfg: Dict[str, Any], msg: Dict[str, Any], timeout: in
         return send_system(msg, timeout)
     if channel not in CHANNELS:
         return {"channel": channel, "status": "failed", "detail": "未知渠道 %s" % channel}
+    # 修复：把完整配置解析为该渠道自身的凭据子配置再交给构造器。
+    # 原实现直接把 raw 传给 build_*，而 build_* 读的是顶层键（如 pushplus_token），
+    # 新结构 {"channels": {"wechat": {...}}} 下永远取不到，恒报 unconfigured。
+    try:
+        ch_cfg = channel_cfg(cfg, channel)
+    except ConfigError as exc:
+        return {"channel": channel, "status": "unconfigured", "detail": str(exc)}
     builder = CHANNELS[channel]
     try:
-        built = builder(cfg, msg)
+        built = builder(ch_cfg, msg)
     except ConfigError as exc:
         return {"channel": channel, "status": "unconfigured", "detail": str(exc)}
     if built[0] == "smtp":
