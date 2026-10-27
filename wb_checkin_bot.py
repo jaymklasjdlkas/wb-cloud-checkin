@@ -127,7 +127,7 @@ CONFIG_TEMPLATE = {
         "success_notify_on_action": False,
         "_notify说明": "失败必推；成功推送二选一：notify_on_success=每次成功都推；success_notify_on_action=仅本轮有实际动作（签到领取/旅行领奖/派遣）才推，避免多次运行重复打扰",
         "channels": {
-            "_说明": "渠道凭据只写你实际使用的，模板不预置占位渠道（避免误推）。与 WorkBuddy签到助手 push_message 模块同格式；支持 dingtalk/feishu/wecom/wechat(pushplus微信个人号)/email/slack/telegram/bark/webhook/qq/sms(付费需确认)。示例：\"wechat\": {\"pushplus_token\": \"你的token\"}",
+            "_说明": "渠道凭据只写你实际使用的，模板不预置占位渠道（避免误推）。微信个人号免实名通道：serverchan（Server酱，微信扫码登录 sct.ftqq.com 复制 SendKey）或 wxpusher（建应用拿 app_token + 关注拿 uids）；另有 dingtalk/feishu/wecom/wechat(pushplus需实名)/email/slack/telegram/bark/webhook/qq/sms(付费需确认)。示例：\"serverchan\": {\"send_key\": \"SCTxxx\"}",
         },
     },
     "storage": {
@@ -1269,6 +1269,29 @@ def self_test():
             we2 = [x for x in r2["results"] if x.get("channel") == "wechat"][0]
             assert we2["status"] == "failed", we2
             assert "905" in str(we2.get("detail", "")), we2
+
+            # 免实名微信渠道：serverchan / wxpusher 凭据与请求形态
+            with open(cfgp, "w", encoding="utf-8") as f:
+                json.dump({"enabled": True, "channels": {
+                    "serverchan": {"send_key": "SCT123"},
+                    "wxpusher": {"app_token": "AT_xxx", "uids": ["UID_1"]},
+                }}, f)
+            calls = []
+
+            def fake_post_multi(url, payload, headers=None, timeout=10):
+                calls.append((url, payload))
+                return 200, '{"code":1000}'
+            push_message.http_post = fake_post_multi
+            try:
+                r3 = push_message.send_message("t", "c", config_path=cfgp)
+            finally:
+                push_message.http_post = orig
+            by = {x["channel"]: x for x in r3["results"]}
+            assert by.get("serverchan", {}).get("status") == "success", by
+            assert by.get("wxpusher", {}).get("status") == "success", by
+            assert calls[0][0] == "https://sctapi.ftqq.com/SCT123.send", calls[0]
+            assert calls[1][1].get("uids") == ["UID_1"], calls[1]
+            assert calls[1][0] == "https://wxpusher.zjiecode.com/api/send/message", calls[1]
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
