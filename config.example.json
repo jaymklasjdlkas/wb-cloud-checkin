@@ -28,9 +28,11 @@
   "notify": {
     "enabled": false,
     "notify_on_success": false,
+    "success_notify_on_action": false,
+    "_notify说明": "失败必推；成功推送二选一：notify_on_success=每次成功都推；success_notify_on_action=仅本轮有实际动作（签到领取/旅行领奖/派遣）才推，避免多次运行重复打扰",
     "channels": {
-      "_说明": "与 WorkBuddy签到助手 push_message 模块同格式；按需保留渠道，未配置的自动跳过。支持 dingtalk/feishu/wecom/wechat(pushplus)/email/slack/telegram/bark/webhook/qq/sms(付费需确认)",
-      "dingtalk": { "webhook": "https://oapi.dingtalk.com/robot/send?access_token=YOUR_TOKEN", "secret": "可选加签密钥" }
+      "_说明": "与 WorkBuddy签到助手 push_message 模块同格式；按需保留渠道，未配置的自动跳过。微信个人号推送用 wechat(PushPlus)：微信扫码登录 pushplus.plus 复制 token；支持 dingtalk/feishu/wecom/email/slack/telegram/bark/webhook/qq/sms(付费需确认)",
+      "wechat": { "pushplus_token": "微信扫码登录 pushplus.plus 后复制你的 token" }
     }
   },
   "storage": {
