@@ -186,6 +186,26 @@ def http_post(url: str, payload: Dict[str, Any],
         return 0, "网络错误: %s" % exc.reason
 
 
+def _business_status(detail: str):
+    """解析响应体里的业务码，识别 HTTP 2xx 但业务失败的情况。
+
+    返回 True=业务成功 / False=业务失败 / None=非结构化或无法判定（按 HTTP 状态）。
+    覆盖常见形态：钉钉/企业微信 errcode、飞书/pushplus/bark code、Telegram/Slack ok。
+    """
+    try:
+        obj = json.loads(detail)
+    except Exception:  # noqa: BLE001 - 非 JSON 响应不判定
+        return None
+    if not isinstance(obj, dict):
+        return None
+    if obj.get("ok") is False:
+        return False
+    code = obj.get("errcode", obj.get("code"))
+    if isinstance(code, int) and code not in (0, 200):
+        return False
+    return True
+
+
 def _render(template: str, msg: Dict[str, Any]) -> str:
     """把模板里的 {{title}} / {{content}} 替换为消息内容。"""
     return template.replace("{{title}}", msg.get("title", "")).replace("{{content}}", msg.get("content", ""))
@@ -448,6 +468,9 @@ def send_one(channel: str, cfg: Dict[str, Any], msg: Dict[str, Any], timeout: in
     except Exception as exc:  # noqa: BLE001
         return {"channel": channel, "status": "failed", "detail": str(exc)[:500]}
     ok = 200 <= code < 300
+    # HTTP 2xx 但业务码失败（如 PushPlus 未实名 code=905）应如实记为失败
+    if ok and _business_status(detail) is False:
+        ok = False
     return {
         "channel": channel,
         "status": "success" if ok else "failed",
