@@ -1,0 +1,53 @@
+{
+  "_说明": "WorkBuddy 云端签到机器人配置。复制为 config.json 后填写；带 _ 前缀的键为注释，脚本自动忽略。refresh_token 导出方法见 README『准备工作』。",
+  "accounts": [
+    {
+      "name": "main",
+      "refresh_token": "在此粘贴你导出的长效令牌（一整段很长的字符串，含两个点号）",
+      "enabled": true,
+      "checkin": true,
+      "travel": true,
+      "location": null,
+      "_字段说明": "name=账号显示名（多账号不可重复）；enabled=false 时跳过；checkin/travel 可分别开关任务；location=派遣地点 1咖啡馆/2商场店铺/3健身房/4古镇客栈，null=随机（四个地点收益完全相同）"
+    }
+  ],
+  "schedule": {
+    "mode": "external",
+    "_mode说明": "external=由 cron / GitHub Actions 定时触发，脚本每次跑一轮；loop=脚本常驻，按 run_times 每天自动执行（Docker 部署用）",
+    "run_times": ["09:00", "14:00", "20:00"],
+    "_run_times说明": "loop 模式的每日执行时刻（24 小时制 HH:MM，本地时区）。签到幂等、旅行遵守服务端每日上限，多点执行可链式领取旅行奖励",
+    "jitter_minutes": 10,
+    "run_on_start": false
+  },
+  "retry": {
+    "max_attempts": 3,
+    "backoff_seconds": 30,
+    "backoff_factor": 2.0,
+    "_说明": "仅网络错误/5xx/429 指数退避重试；鉴权失效与业务码不重试，直接给出明确提示"
+  },
+  "notify": {
+    "enabled": false,
+    "notify_on_success": false,
+    "channels": {
+      "_说明": "与 WorkBuddy签到助手 push_message 模块同格式；按需保留渠道，未配置的自动跳过。支持 dingtalk/feishu/wecom/wechat(pushplus)/email/slack/telegram/bark/webhook/qq/sms(付费需确认)",
+      "dingtalk": { "webhook": "https://oapi.dingtalk.com/robot/send?access_token=YOUR_TOKEN", "secret": "可选加签密钥" }
+    }
+  },
+  "storage": {
+    "save_rotated_tokens": true,
+    "_说明": "save_rotated_tokens=false 时不落盘轮换令牌（例如 GitHub Actions 不配缓存时），每次用配置里的原始令牌刷新（实测旧令牌在服务端会话过期前长期可用）",
+    "log_dir": "logs",
+    "state_dir": "state",
+    "log_keep_days": 30,
+    "history_max_bytes": 5242880
+  },
+  "network": {
+    "timeout_seconds": 20,
+    "user_agent": "wb-cloud-checkin/1.0"
+  },
+  "endpoints": {
+    "checkin_domain": "https://www.codebuddy.cn",
+    "travel_domain": "https://www.workbuddy.cn",
+    "_说明": "一般不用改。签到域名对应客户端登录态 auth.domain；旅行域名固定为 www.workbuddy.cn 且路径不带 /v2（用错必 404）"
+  }
+}

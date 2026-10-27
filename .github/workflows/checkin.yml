@@ -1,0 +1,65 @@
+name: workbuddy-checkin
+
+# GitHub Actions 定时部署：免费、免服务器。注意：
+# 1) cron 使用 UTC 时间，实际触发可能有数分钟延迟；
+# 2) 仓库需保持活跃（60 天无活动会暂停 schedule）；
+# 3) 务必使用【私有仓库】——config/令牌属账号敏感信息。
+on:
+  schedule:
+    - cron: "15 1 * * *"    # 北京时间 09:15（UTC+8）
+    - cron: "15 6 * * *"    # 北京时间 14:15
+    - cron: "15 12 * * *"   # 北京时间 20:15
+  workflow_dispatch: {}     # 支持在 Actions 页面手动触发
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workbuddy-checkin
+  cancel-in-progress: false
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 令牌轮换库缓存（尽力而为）：命中则续用上次轮换出的新令牌；
+      # 缓存被回收时自动回退用配置里的原始令牌刷新，不影响签到。
+      - name: Restore token store (best-effort)
+        uses: actions/cache@v4
+        with:
+          path: state
+          key: wb-rt-store-${{ github.run_id }}
+          restore-keys: |
+            wb-rt-store-
+
+      - name: Prepare config
+        env:
+          WB_CONFIG: ${{ secrets.WB_CONFIG }}
+        run: |
+          if [ -n "$WB_CONFIG" ]; then
+            printf '%s' "$WB_CONFIG" > config.json
+            echo "已从 Secret WB_CONFIG 写入 config.json"
+          else
+            echo "未设置 Secret WB_CONFIG，将仅使用 Secret WB_ACCOUNTS_JSON（若已设置）"
+          fi
+
+      - name: Run check-in bot
+        env:
+          WB_ACCOUNTS_JSON: ${{ secrets.WB_ACCOUNTS_JSON }}
+        run: python wb_checkin_bot.py --once
+
+      - name: Save token store (best-effort)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: wb-rt-store-${{ github.run_id }}

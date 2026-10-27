@@ -1,0 +1,12 @@
+# 敏感信息绝不入库：配置里有长效令牌（等同账号钥匙）
+config.json
+config/config.json
+
+# 运行产物
+state/
+logs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/

@@ -1,0 +1,20 @@
+# WorkBuddy 云端签到机器人 · docker compose 编排（推荐 NAS / VPS 使用）
+# 用法：
+#   1) cp config.example.json config/config.json 并填入 refresh_token
+#   2) docker compose up -d
+#   3) docker compose logs -f          # 查看日志
+#   4) docker compose restart          # 改完配置后重启生效
+services:
+  wb-checkin:
+    build: .
+    image: wb-cloud-checkin:latest
+    container_name: wb-checkin
+    restart: unless-stopped          # 进程异常/宿主机重启后自动拉起
+    environment:
+      TZ: Asia/Shanghai              # --loop 调度按此时区执行 run_times
+      # 可选：不想把令牌写进配置文件时，用环境变量注入（数组 JSON）
+      # WB_ACCOUNTS_JSON: '[{"name":"main","refresh_token":"eyJ..."}]'
+    volumes:
+      - ./config:/app/config         # 配置文件 config/config.json
+      - ./state:/app/state           # 令牌轮换库 / last_run.json / history.jsonl
+      - ./logs:/app/logs             # 按天滚动日志
