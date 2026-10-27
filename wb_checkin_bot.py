@@ -573,7 +573,7 @@ def run_checkin(acc, at, cfg, check_only, log):
     try:
         snapshot = {k: v for k, v in data.items() if isinstance(v, (int, float, str, bool))}
         log.info("[%s] 签到状态字段快照: %s", acc["name"],
-                 json.dumps(snapshot, ensure_ascii=False, sort_keys=True)[:400])
+                 json.dumps(snapshot, ensure_ascii=False, sort_keys=True)[:1200])
     except Exception:  # noqa: BLE001 - 快照仅辅助排障，失败不影响主流程
         pass
     balance = extract_balance(st_obj)
@@ -648,6 +648,13 @@ def run_travel(acc, at, cfg, check_only, log):
     limit = bool(data.get("daily_limit_reached"))
     out["state"] = state
     out["limit_reached"] = limit
+    # 字段快照：旅行状态原始数值字段（排障余额/奖励来源）
+    try:
+        tsnap = {k: v for k, v in data.items() if isinstance(v, (int, float, str, bool))}
+        log.info("[%s] 旅行状态字段快照: %s", acc["name"],
+                 json.dumps(tsnap, ensure_ascii=False, sort_keys=True)[:1200])
+    except Exception:  # noqa: BLE001
+        pass
 
     def _apply_state(d):
         nonlocal state, limit
