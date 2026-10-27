@@ -569,6 +569,13 @@ def run_checkin(acc, at, cfg, check_only, log):
     status, st_obj, _ = _status()
     st_obj = st_obj if isinstance(st_obj, dict) else {}
     data = st_obj.get("data") if isinstance(st_obj.get("data"), dict) else {}
+    # 字段快照：余额字段名跨版本易漂移，把原始数值字段打进日志便于核对与排障
+    try:
+        snapshot = {k: v for k, v in data.items() if isinstance(v, (int, float, str, bool))}
+        log.info("[%s] 签到状态字段快照: %s", acc["name"],
+                 json.dumps(snapshot, ensure_ascii=False, sort_keys=True)[:400])
+    except Exception:  # noqa: BLE001 - 快照仅辅助排障，失败不影响主流程
+        pass
     balance = extract_balance(st_obj)
     streak = data.get("streak_days")
     daily_credit = data.get("daily_credit")
