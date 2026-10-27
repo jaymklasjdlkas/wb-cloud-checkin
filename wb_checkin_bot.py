@@ -1257,6 +1257,18 @@ def self_test():
             assert we["status"] == "success", we
             assert captured["url"].startswith("https://www.pushplus.plus/send"), captured
             assert captured["payload"].get("token") == "T0KENT0KEN", "渠道凭据未正确解析"
+
+            # 业务码失败（HTTP 200 但 code=905 未实名）必须记为 failed
+            def fake_post_reject(url, payload, headers=None, timeout=10):
+                return 200, '{"code":905,"msg":"\u672a\u5b9e\u540d\u8ba4\u8bc1"}'
+            push_message.http_post = fake_post_reject
+            try:
+                r2 = push_message.send_message("t", "c", config_path=cfgp)
+            finally:
+                push_message.http_post = orig
+            we2 = [x for x in r2["results"] if x.get("channel") == "wechat"][0]
+            assert we2["status"] == "failed", we2
+            assert "905" in str(we2.get("detail", "")), we2
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
