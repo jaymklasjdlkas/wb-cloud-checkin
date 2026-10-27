@@ -124,6 +124,8 @@ CONFIG_TEMPLATE = {
     "notify": {
         "enabled": False,
         "notify_on_success": False,
+        "success_notify_on_action": False,
+        "_notify说明": "失败必推；成功推送二选一：notify_on_success=每次成功都推；success_notify_on_action=仅本轮有实际动作（签到领取/旅行领奖/派遣）才推，避免多次运行重复打扰",
         "channels": {
             "_说明": "与 WorkBuddy签到助手 push_message 模块同格式；按需保留渠道，未配置的自动跳过。支持 dingtalk/feishu/wecom/wechat/email/slack/telegram/bark/webhook/qq/sms(付费)",
             "dingtalk": {"webhook": "https://oapi.dingtalk.com/robot/send?access_token=YOUR_TOKEN", "secret": "可选加签密钥"},
@@ -967,8 +969,28 @@ def build_report(run):
     return head + "\n" + "\n".join(lines)
 
 
+def run_has_action(run):
+    """判断本轮是否有"实际动作"：签到领取、旅行领奖或派遣。
+
+    用于 success_notify_on_action 策略：纯幂等跳过的轮次（已签到、
+    旅行中/限额）不值得推送，避免每日多次运行造成重复骚扰。
+    """
+    for acc in run.get("accounts", []):
+        ck = acc.get("checkin") or {}
+        tv = acc.get("travel") or {}
+        if ck.get("action") == "clicked":
+            return True
+        if tv.get("claimed") or tv.get("departed"):
+            return True
+    return False
+
+
 def maybe_notify(run, cfg, log):
-    """按配置推送：默认仅失败时推送；notify_on_success=true 时成功也播报。"""
+    """按配置推送：失败必推；成功按策略——
+    notify_on_success=true        每次成功都推；
+    success_notify_on_action=true 仅当本轮有实际动作（领取/派遣）才推；
+    两者皆 false                  成功不推。
+    """
     if run.get("mode") == "check_only":
         return
     n = cfg.get("notify") or {}
@@ -978,8 +1000,12 @@ def maybe_notify(run, cfg, log):
     if not channels:
         log.info("notify.enabled=true 但未配置任何推送渠道，跳过推送")
         return
-    if run.get("overall") == "ok" and not n.get("notify_on_success"):
-        return
+    if run.get("overall") == "ok":
+        always = bool(n.get("notify_on_success"))
+        on_action = bool(n.get("success_notify_on_action"))
+        if not always and not (on_action and run_has_action(run)):
+            log.info("本轮无实际动作（幂等跳过），按策略不推送")
+            return
     title = ("✅ WorkBuddy 云端签到" if run.get("overall") == "ok"
              else "❌ WorkBuddy 云端签到异常")
     content = build_report(run)
@@ -1207,6 +1233,19 @@ def self_test():
         assert accounts[0]["refresh_token"] == good, "环境变量令牌应覆盖占位令牌"
         assert accounts[0]["config_error"] == "", "旧占位错误不应泄漏：%s" % accounts[0]["config_error"]
 
+    def t_run_has_action():
+        base = {"accounts": [{"name": "m", "checkin": {"action": "skip_already_signed"},
+                              "travel": {"claimed": None, "departed": None}}]}
+        assert run_has_action(base) is False, "纯幂等跳过不应算动作"
+        ck = {"accounts": [{"name": "m", "checkin": {"action": "clicked"}}]}
+        assert run_has_action(ck) is True, "签到领取应算动作"
+        claimed = {"accounts": [{"name": "m", "checkin": None,
+                                 "travel": {"claimed": {"reward_credit": 5}, "departed": None}}]}
+        assert run_has_action(claimed) is True, "旅行领奖应算动作"
+        departed = {"accounts": [{"name": "m", "checkin": None,
+                                  "travel": {"claimed": None, "departed": {"location_id": 1}}}]}
+        assert run_has_action(departed) is True, "派遣应算动作"
+
     check("令牌脱敏 mask_token", t_mask)
     check("余额字段提取 extract_balance", t_balance)
     check("旅行状态机 travel_decision", t_travel_decision)
@@ -1220,6 +1259,7 @@ def self_test():
     check("配置模板结构 CONFIG_TEMPLATE", t_config_template)
     check("推送渠道清洗 prune_channels", t_notify_prune)
     check("环境变量账号合并 merge_env_accounts", t_env_merge)
+    check("动作判定 run_has_action", t_run_has_action)
 
     ok = all(r[1] for r in results)
     print(json.dumps({
