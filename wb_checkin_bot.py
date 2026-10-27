@@ -269,6 +269,29 @@ def normalize_account(raw, idx, endpoints):
     return acc, acc["config_error"]
 
 
+def merge_env_accounts(accounts, env_list, endpoints):
+    """把环境变量注入的账号按 name 合并进账号列表（新名称追加，重名覆盖）。
+
+    覆盖语义：refresh_token / location 等以环境变量值为准（非空才覆盖）；
+    config_error 以环境变量账号自身的校验结果为准——旧账号针对旧令牌的
+    校验错误（如"占位符"）在令牌被覆盖后必须作废，否则会误报。
+    """
+    by_name = {a["name"]: a for a in accounts if a}
+    for i, item in enumerate(env_list):
+        acc, _err = normalize_account(item, i, endpoints)
+        if acc and acc["name"] in by_name:
+            merged = deep_merge(by_name[acc["name"]], acc)
+            for k in ("refresh_token", "enabled", "checkin", "travel",
+                      "location", "checkin_domain", "travel_domain"):
+                if acc.get(k) not in (None, "") or k in ("enabled", "checkin", "travel"):
+                    merged[k] = acc[k]
+            merged["config_error"] = acc["config_error"]
+            accounts[accounts.index(by_name[acc["name"]])] = merged
+        elif acc:
+            accounts.append(acc)
+    return accounts
+
+
 def load_config(path=None):
     """加载并校验配置。返回 cfg；解析失败抛 BotError(kind=config)。"""
     candidates = []
@@ -318,20 +341,7 @@ def load_config(path=None):
             raise BotError("config", "环境变量 WB_ACCOUNTS_JSON 不是合法 JSON: %s" % e)
         if not isinstance(env_list, list):
             raise BotError("config", "环境变量 WB_ACCOUNTS_JSON 必须是账号对象数组")
-        by_name = {a["name"]: a for a in accounts if a}
-        for i, item in enumerate(env_list):
-            acc, _err = normalize_account(item, i, cfg["endpoints"])
-            if acc and acc["name"] in by_name:
-                merged = deep_merge(by_name[acc["name"]], acc)
-                # deep_merge 不覆盖"已有值"以外的新语义，这里显式保留关键覆盖
-                for k in ("refresh_token", "enabled", "checkin", "travel",
-                          "location", "checkin_domain", "travel_domain"):
-                    if acc.get(k) not in (None, "") or k in ("enabled", "checkin", "travel"):
-                        merged[k] = acc[k]
-                merged["config_error"] = acc["config_error"] or by_name[acc["name"]]["config_error"]
-                accounts[accounts.index(by_name[acc["name"]])] = merged
-            elif acc:
-                accounts.append(acc)
+        accounts = merge_env_accounts(accounts, env_list, cfg["endpoints"])
 
     if not accounts:
         raise BotError(
@@ -1184,6 +1194,19 @@ def self_test():
         ch = prune_channels({"_说明": "x", "dingtalk": {"webhook": "u"}})
         assert list(ch.keys()) == ["dingtalk"]
 
+    def t_env_merge():
+        accounts = []
+        acc0, _ = normalize_account(
+            {"name": "main", "refresh_token": "在此粘贴你导出的长效令牌（一整段很长的字符串，含两个点号）"},
+            0, CONFIG_TEMPLATE["endpoints"])
+        accounts.append(acc0)
+        assert acc0["config_error"], "占位账号应带配置错误"
+        good = "a" * 90 + "." + "b" * 30 + "." + "c" * 30
+        accounts = merge_env_accounts(
+            accounts, [{"name": "main", "refresh_token": good}], CONFIG_TEMPLATE["endpoints"])
+        assert accounts[0]["refresh_token"] == good, "环境变量令牌应覆盖占位令牌"
+        assert accounts[0]["config_error"] == "", "旧占位错误不应泄漏：%s" % accounts[0]["config_error"]
+
     check("令牌脱敏 mask_token", t_mask)
     check("余额字段提取 extract_balance", t_balance)
     check("旅行状态机 travel_decision", t_travel_decision)
@@ -1196,6 +1219,7 @@ def self_test():
     check("历史状态轮转 append_history", t_history)
     check("配置模板结构 CONFIG_TEMPLATE", t_config_template)
     check("推送渠道清洗 prune_channels", t_notify_prune)
+    check("环境变量账号合并 merge_env_accounts", t_env_merge)
 
     ok = all(r[1] for r in results)
     print(json.dumps({
