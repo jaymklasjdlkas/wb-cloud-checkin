@@ -127,8 +127,7 @@ CONFIG_TEMPLATE = {
         "success_notify_on_action": False,
         "_notify说明": "失败必推；成功推送二选一：notify_on_success=每次成功都推；success_notify_on_action=仅本轮有实际动作（签到领取/旅行领奖/派遣）才推，避免多次运行重复打扰",
         "channels": {
-            "_说明": "与 WorkBuddy签到助手 push_message 模块同格式；按需保留渠道，未配置的自动跳过。支持 dingtalk/feishu/wecom/wechat/email/slack/telegram/bark/webhook/qq/sms(付费)",
-            "dingtalk": {"webhook": "https://oapi.dingtalk.com/robot/send?access_token=YOUR_TOKEN", "secret": "可选加签密钥"},
+            "_说明": "渠道凭据只写你实际使用的，模板不预置占位渠道（避免误推）。与 WorkBuddy签到助手 push_message 模块同格式；支持 dingtalk/feishu/wecom/wechat(pushplus微信个人号)/email/slack/telegram/bark/webhook/qq/sms(付费需确认)。示例：\"wechat\": {\"pushplus_token\": \"你的token\"}",
         },
     },
     "storage": {
@@ -1233,6 +1232,34 @@ def self_test():
         assert accounts[0]["refresh_token"] == good, "环境变量令牌应覆盖占位令牌"
         assert accounts[0]["config_error"] == "", "旧占位错误不应泄漏：%s" % accounts[0]["config_error"]
 
+    def t_push_channel_cfg():
+        """回归：send_message 必须把渠道自身的凭据子配置交给构造器（新结构）。"""
+        import push_message
+        tmp = tempfile.mkdtemp(prefix="wbselftest_")
+        try:
+            cfgp = os.path.join(tmp, "notify_config.json")
+            with open(cfgp, "w", encoding="utf-8") as f:
+                json.dump({"enabled": True,
+                           "channels": {"wechat": {"pushplus_token": "T0KENT0KEN"}}}, f)
+            captured = {}
+
+            def fake_post(url, payload, headers=None, timeout=10):
+                captured["url"] = url
+                captured["payload"] = payload
+                return 200, '{"code":200}'
+            orig = push_message.http_post
+            push_message.http_post = fake_post
+            try:
+                r = push_message.send_message("t", "c", config_path=cfgp)
+            finally:
+                push_message.http_post = orig
+            we = [x for x in r["results"] if x.get("channel") == "wechat"][0]
+            assert we["status"] == "success", we
+            assert captured["url"].startswith("https://www.pushplus.plus/send"), captured
+            assert captured["payload"].get("token") == "T0KENT0KEN", "渠道凭据未正确解析"
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def t_run_has_action():
         base = {"accounts": [{"name": "m", "checkin": {"action": "skip_already_signed"},
                               "travel": {"claimed": None, "departed": None}}]}
@@ -1260,6 +1287,7 @@ def self_test():
     check("推送渠道清洗 prune_channels", t_notify_prune)
     check("环境变量账号合并 merge_env_accounts", t_env_merge)
     check("动作判定 run_has_action", t_run_has_action)
+    check("推送渠道凭据解析 t_push_channel_cfg", t_push_channel_cfg)
 
     ok = all(r[1] for r in results)
     print(json.dumps({
