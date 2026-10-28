@@ -125,7 +125,8 @@ CONFIG_TEMPLATE = {
         "enabled": False,
         "notify_on_success": False,
         "success_notify_on_action": False,
-        "_notify说明": "失败必推；成功推送二选一：notify_on_success=每次成功都推；success_notify_on_action=仅本轮有实际动作（签到领取/旅行领奖/派遣）才推，避免多次运行重复打扰",
+        "daily_first_run_push": False,
+        "_notify说明": "失败必推；成功推送策略（可叠加）：notify_on_success=每次成功都推；success_notify_on_action=仅本轮有实际动作（签到领取/旅行领奖/派遣）才推；daily_first_run_push=每天第一次成功运行必推一条汇报（保证每天至少一条，不重复刷屏）",
         "channels": {
             "_说明": "渠道凭据只写你实际使用的，模板不预置占位渠道（避免误推）。微信个人号免实名通道：serverchan（Server酱，微信扫码登录 sct.ftqq.com 复制 SendKey）或 wxpusher（建应用拿 app_token + 关注拿 uids）；另有 dingtalk/feishu/wecom/wechat(pushplus需实名)/email/slack/telegram/bark/webhook/qq/sms(付费需确认)。示例：\"serverchan\": {\"send_key\": \"SCTxxx\"}",
         },
@@ -998,12 +999,47 @@ def run_has_action(run):
     return False
 
 
+def _notify_state_path(cfg):
+    return os.path.join(cfg["storage"].get("state_dir", "state"), "notify_state.json")
+
+
+def _load_notify_state(cfg):
+    try:
+        p = _notify_state_path(cfg)
+        if os.path.isfile(p):
+            with open(p, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+            if isinstance(obj, dict):
+                return obj
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def _daily_push_pending(cfg):
+    """每日首跑汇报：True=今天还没推过成功汇报。"""
+    return _load_notify_state(cfg).get("last_push_date") != time.strftime("%Y-%m-%d")
+
+
+def _mark_daily_push(cfg):
+    """记录"今天已推过成功汇报"。写失败只记日志，不影响推送流程。"""
+    st = _load_notify_state(cfg)
+    st["last_push_date"] = time.strftime("%Y-%m-%d")
+    try:
+        p = _notify_state_path(cfg)
+        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(st, f, ensure_ascii=False, indent=2)
+    except OSError as e:
+        logging.getLogger("wb").warning("notify_state.json 写盘失败：%s", e)
+
+
 def maybe_notify(run, cfg, log):
-    """按配置推送：失败必推；成功按策略——
-    notify_on_success=true        每次成功都推；
-    success_notify_on_action=true 仅当本轮有实际动作（领取/派遣）才推；
-    两者皆 false                  成功不推。
-    """
+    """按配置推送。失败必推；成功推送优先级：
+    1. notify_on_success=true        每次成功都推；
+    2. success_notify_on_action=true 有实际动作（签到领取/旅行领奖/派遣）才推；
+    3. daily_first_run_push=true     每天第一次成功运行必推一条汇报（保证每天至少一条）。
+    任一成功推送都会记录"当日已汇报"，供策略 3 判断。"""
     if run.get("mode") == "check_only":
         return
     n = cfg.get("notify") or {}
@@ -1013,12 +1049,22 @@ def maybe_notify(run, cfg, log):
     if not channels:
         log.info("notify.enabled=true 但未配置任何推送渠道，跳过推送")
         return
+    reason = None
     if run.get("overall") == "ok":
         always = bool(n.get("notify_on_success"))
         on_action = bool(n.get("success_notify_on_action"))
-        if not always and not (on_action and run_has_action(run)):
+        daily = bool(n.get("daily_first_run_push"))
+        acted = run_has_action(run)
+        if always:
+            reason = "每次成功播报"
+        elif acted and on_action:
+            reason = "本轮有实际动作"
+        elif daily and _daily_push_pending(cfg):
+            reason = "每日首跑汇报"
+        if not reason:
             log.info("本轮无实际动作（幂等跳过），按策略不推送")
             return
+        log.info("推送原因：%s", reason)
     title = ("✅ WorkBuddy 云端签到" if run.get("overall") == "ok"
              else "❌ WorkBuddy 云端签到异常")
     content = build_report(run)
@@ -1043,6 +1089,9 @@ def maybe_notify(run, cfg, log):
         for r in res.get("results", []):
             log.info("推送[%s]: %s %s", r.get("channel"), r.get("status"),
                      str(r.get("detail", ""))[:80])
+        # 成功推送后记录"当日已汇报"，供 daily_first_run_push 判断
+        if run.get("overall") == "ok" and res.get("ok"):
+            _mark_daily_push(cfg)
     except Exception as e:  # 推送异常绝不影响签到退出码
         log.warning("推送执行异常（忽略）：%s", e)
 
@@ -1309,6 +1358,23 @@ def self_test():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def t_daily_push_marker():
+        tmp = tempfile.mkdtemp(prefix="wbselftest_")
+        try:
+            cfg_stub = {"storage": {"state_dir": tmp}}
+            assert _daily_push_pending(cfg_stub) is True, "首日应视为待推送"
+            _mark_daily_push(cfg_stub)
+            assert _daily_push_pending(cfg_stub) is False, "当天推送后不应再触发"
+            # 模拟跨天：把记录改回昨天
+            st = _load_notify_state(cfg_stub)
+            st["last_push_date"] = "2000-01-01"
+            p = _notify_state_path(cfg_stub)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(st, f)
+            assert _daily_push_pending(cfg_stub) is True, "跨天后应重新触发"
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def t_run_has_action():
         base = {"accounts": [{"name": "m", "checkin": {"action": "skip_already_signed"},
                               "travel": {"claimed": None, "departed": None}}]}
@@ -1336,6 +1402,7 @@ def self_test():
     check("推送渠道清洗 prune_channels", t_notify_prune)
     check("环境变量账号合并 merge_env_accounts", t_env_merge)
     check("动作判定 run_has_action", t_run_has_action)
+    check("每日首跑汇报标记 _daily_push_pending", t_daily_push_marker)
     check("推送渠道凭据解析 t_push_channel_cfg", t_push_channel_cfg)
 
     ok = all(r[1] for r in results)
