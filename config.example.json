@@ -29,7 +29,8 @@
     "enabled": false,
     "notify_on_success": false,
     "success_notify_on_action": false,
-    "_notify说明": "失败必推；成功推送二选一：notify_on_success=每次成功都推；success_notify_on_action=仅本轮有实际动作（签到领取/旅行领奖/派遣）才推，避免多次运行重复打扰",
+    "daily_first_run_push": false,
+    "_notify说明": "失败必推；成功推送策略（可叠加）：notify_on_success=每次成功都推；success_notify_on_action=仅本轮有实际动作（签到领取/旅行领奖/派遣）才推；daily_first_run_push=每天第一次成功运行必推一条汇报（保证每天至少一条，不重复刷屏）",
     "channels": {
       "_说明": "渠道凭据只写你实际使用的，模板不预置占位渠道（避免误推）。微信个人号免实名通道：serverchan（Server酱，微信扫码登录 sct.ftqq.com 复制 SendKey，免费5条/天）或 wxpusher（wxpusher.zjiecode.com 建应用拿 app_token + 关注拿 uids）。示例：\"serverchan\": {\"send_key\": \"SCTxxx\"}；另有 dingtalk/feishu/wecom/wechat(pushplus需实名)/email/slack/telegram/bark/webhook/qq/sms(付费需确认)"
     }
