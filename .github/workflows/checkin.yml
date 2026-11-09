@@ -22,6 +22,10 @@ jobs:
   checkin:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 容器默认 UTC，会让日志/报告/每日标记比北京晚 8 小时；
+    # 设为北京时间后，签到报告里的时间与"今天"的判定都与客户端一致。
+    env:
+      TZ: Asia/Shanghai
     steps:
       - name: Checkout
         uses: actions/checkout@v4
