@@ -15,7 +15,7 @@ on:
   workflow_dispatch: {}     # 支持在 Actions 页面手动触发
 
 permissions:
-  contents: read
+  contents: write   # 心跳提交需要写权限
 
 concurrency:
   group: workbuddy-checkin
@@ -70,3 +70,22 @@ jobs:
         with:
           path: state
           key: wb-rt-store-${{ github.run_id }}
+
+      # 心跳：让仓库保持"活跃"，避免 GitHub 60 天无提交自动暂停 schedule。
+      # 每天最多一次空提交；config.json 含令牌，绝不入库。失败不影响签到结论。
+      - name: Heartbeat commit (keep repo active)
+        if: always()
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          if [ $((now - last)) -gt 43200 ]; then
+            git commit --allow-empty -m "chore: scheduled workflow heartbeat"
+            git push
+            echo "心跳提交已推送"
+          else
+            echo "12 小时内已有提交，跳过心跳"
+          fi
+        continue-on-error: true
